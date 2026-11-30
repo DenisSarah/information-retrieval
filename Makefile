@@ -22,7 +22,7 @@ OBJECTS := $(CORE_OBJECTS) $(CLI_OBJECTS) $(WEB_OBJECTS) $(TEST_OBJECTS) $(SANIT
 
 all: build/search
 
-build/search-web: $(CORE_OBJECTS) build/obj/src/cli/output.o $(WEB_OBJECTS)
+build/search-web: $(CORE_OBJECTS) build/obj/src/cli/snippet.o $(WEB_OBJECTS)
 	$(CXX) $(CXXFLAGS) $^ $(LDFLAGS) $(LDLIBS) -pthread -o $@
 
 build/obj/src/web/http.o: CXXFLAGS += -pthread

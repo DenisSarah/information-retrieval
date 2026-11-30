@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-mode="{{mode}}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Поиск · MS MARCO</title>
@@ -17,8 +17,11 @@
   button { border: 0; border-radius: 10px; padding: 0 23px; font: inherit; font-weight: 600; color: white; background: #1a66d5; cursor: pointer; }
   button:hover { background: #1759ba; }
   button:disabled { opacity: .65; cursor: wait; }
-  .limit-setting { flex-basis: 100%; display: flex; align-items: center; gap: 10px; color: #687078; font-size: 13px; }
-  .limit-setting input { flex: none; width: 90px; padding: 7px 10px; }
+  .settings { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 10px 18px; }
+  .settings label { display: flex; align-items: center; gap: 8px; color: #687078; font-size: 13px; }
+  .settings input, .settings select { border: 1px solid #d5dae0; border-radius: 8px; background: #fff; color: #202124; font: inherit; padding: 7px 10px; }
+  .settings input { flex: none; width: 78px; }
+  html:not([data-mode="ranked"]) .ranked-only { display: none; }
   #status { min-height: 22px; margin: 0 0 26px; color: #687078; font-size: 14px; line-height: 1.6; }
   #status.error { color: #b3261e; }
   article { margin-bottom: 30px; max-width: 760px; }
@@ -47,7 +50,15 @@
       <label for="query" class="sr-only">Поисковый запрос</label>
       <input id="query" name="q" type="search" placeholder="Например, dijkstra AND algorithm" required autofocus spellcheck="false">
       <button type="submit">Найти</button>
-      <label class="limit-setting" for="limit">Показывать <input id="limit" name="limit" type="number" value="10" min="1" max="1000" step="1" required></label>
+      <div class="settings">
+        <label for="limit">Показывать <input id="limit" name="limit" type="number" value="10" min="1" max="1000" step="1" required></label>
+        <label for="weight" class="ranked-only">Ранжирование
+          <select id="weight" name="weight">
+            <option value="1">BM25 + близость слов</option>
+            <option value="0">BM25</option>
+          </select>
+        </label>
+      </div>
     </form>
   </header>
   <p id="status" role="status" aria-live="polite">Введите запрос, чтобы найти документы.</p>
@@ -70,6 +81,14 @@
   const results = document.querySelector('#results');
   const template = document.querySelector('#result-template');
   const number = new Intl.NumberFormat('ru-RU');
+  const ranked = document.documentElement.dataset.mode === 'ranked';
+  const weight = document.querySelector('#weight');
+  const score = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
+  if (ranked) {
+    document.title = 'Ранжирование · MS MARCO';
+    document.querySelector('.subtitle').textContent = 'Веб-документы · L1-ранжирование';
+    query.placeholder = 'Например, dijkstra algorithm';
+  }
   let activeRequest;
 
   async function search() {
@@ -86,19 +105,23 @@
     status.className = '';
     status.textContent = 'Ищем документы…';
     const parameters = new URLSearchParams({ q: text, limit: limit.value });
+    if (ranked) parameters.set('weight', weight.value);
     history.replaceState(null, '', '?' + parameters);
     try {
       const response = await fetch('/api/search?' + parameters, { signal: request.signal });
       const data = await response.json();
       if (!response.ok || data.error) throw new Error(data.error || 'Не удалось выполнить поиск.');
       const fragment = document.createDocumentFragment();
-      for (const item of data.results) {
+      for (const [i, item] of data.results.entries()) {
         const entry = template.content.cloneNode(true);
         const id = encodeURIComponent(String(item.id));
         const title = entry.querySelector('.title');
         title.textContent = item.title || 'Документ ' + item.id;
         title.href = '/open/' + id;
-        entry.querySelector('.source').textContent = item.external_id || 'Документ ' + item.id;
+        const source = item.external_id || 'Документ ' + item.id;
+        entry.querySelector('.source').textContent = ranked
+          ? (i + 1) + '. ' + source + ' · Балл ' + score.format(item.score)
+          : source;
         entry.querySelector('.snippet').textContent = item.snippet || 'Текст для предварительного просмотра отсутствует.';
         entry.querySelector('.saved').href = '/document/' + id;
         fragment.append(entry);
@@ -123,7 +146,9 @@
 
   form.addEventListener('submit', event => { event.preventDefault(); search(); });
   limit.addEventListener('change', () => { if (query.value.trim()) search(); });
+  weight.addEventListener('change', () => { if (query.value.trim()) search(); });
   const parameters = new URLSearchParams(location.search);
+  if (ranked && parameters.get('weight') === '0') weight.value = '0';
   const initialLimit = Number(parameters.get('limit'));
   if (Number.isInteger(initialLimit) && initialLimit >= 1 && initialLimit <= 1000) limit.value = initialLimit;
   const initialQuery = parameters.get('q');
